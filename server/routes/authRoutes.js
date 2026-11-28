@@ -2,6 +2,9 @@ const express = require('express');
 const router = express.Router();
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
+const Resume = require('../models/Resume');
+const Analysis = require('../models/Analysis');
+const InterviewPrep = require('../models/InterviewPrep');
 const authMiddleware = require('../middleware/auth');
 
 const signToken = (user) => {
@@ -123,6 +126,39 @@ router.get('/me', authMiddleware, async (req, res) => {
   } catch (error) {
     console.error('Auth verification error:', error);
     return res.status(500).json({ message: 'Failed to authenticate user' });
+  }
+});
+
+// @route   GET /api/auth/usage
+// @desc    Return current monthly AI usage for the authenticated user
+router.get('/usage', authMiddleware, async (req, res) => {
+  try {
+    const startOfMonth = new Date();
+    startOfMonth.setDate(1);
+    startOfMonth.setHours(0, 0, 0, 0);
+
+    const limit = Number(process.env.AI_MONTHLY_LIMIT) || 50;
+    const [resumes, analyses, interviewGuides] = await Promise.all([
+      Resume.countDocuments({ user: req.user.id, createdAt: { $gte: startOfMonth } }),
+      Analysis.countDocuments({ user: req.user.id, createdAt: { $gte: startOfMonth } }),
+      InterviewPrep.countDocuments({ user: req.user.id, createdAt: { $gte: startOfMonth } }),
+    ]);
+    const used = resumes + analyses + interviewGuides;
+
+    return res.json({
+      used,
+      limit,
+      remaining: Math.max(limit - used, 0),
+      periodStart: startOfMonth,
+      breakdown: {
+        resumeUploads: resumes,
+        jobAnalyses: analyses,
+        interviewGuides,
+      },
+    });
+  } catch (error) {
+    console.error('Usage lookup error:', error);
+    return res.status(500).json({ message: 'Failed to load usage information' });
   }
 });
 

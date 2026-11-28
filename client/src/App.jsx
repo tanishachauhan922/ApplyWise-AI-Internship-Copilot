@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
-import { ApiKeyProvider } from './context/ApiKeyContext';
 import Navbar from './components/Navbar';
 import Sidebar from './components/Sidebar';
 
@@ -57,13 +56,11 @@ export const App = () => {
   return (
     <BrowserRouter>
       <AuthProvider>
-        <ApiKeyProvider>
-          <Routes>
-            <Route path="/login" element={<Login />} />
-            <Route path="/register" element={<Register />} />
-            <Route path="/*" element={<ProtectedLayout />} />
-          </Routes>
-        </ApiKeyProvider>
+        <Routes>
+          <Route path="/login" element={<Login />} />
+          <Route path="/register" element={<Register />} />
+          <Route path="/*" element={<ProtectedLayout />} />
+        </Routes>
       </AuthProvider>
     </BrowserRouter>
   );

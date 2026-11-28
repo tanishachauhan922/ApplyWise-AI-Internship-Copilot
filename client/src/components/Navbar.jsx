@@ -1,13 +1,30 @@
-import React, { useState } from 'react';
-import { Key, LogOut, Menu } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { LogOut, Menu } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { useApiKey } from '../context/ApiKeyContext';
-import ApiKeyModal from './ApiKeyModal';
+import UsageModal from './UsageModal';
+import api from '../api/client';
 
 export const Navbar = ({ onToggleSidebar }) => {
   const { user, logout } = useAuth();
-  const { hasKey } = useApiKey();
-  const [isKeyModalOpen, setIsKeyModalOpen] = useState(false);
+  const [isUsageModalOpen, setIsUsageModalOpen] = useState(false);
+  const [usage, setUsage] = useState(null);
+
+  useEffect(() => {
+    const loadUsage = async () => {
+      try {
+        const response = await api.get('/auth/usage');
+        setUsage(response.data);
+      } catch (error) {
+        setUsage(null);
+      }
+    };
+
+    loadUsage();
+  }, [isUsageModalOpen]);
+
+  const used = usage?.used ?? 0;
+  const limit = usage?.limit ?? 50;
+  const usageLabel = usage ? `${used} / ${limit} used` : 'Usage';
 
   return (
     <>
@@ -34,17 +51,13 @@ export const Navbar = ({ onToggleSidebar }) => {
         </div>
 
         <div className="flex items-center gap-2.5">
-          {/* Gemini API Key button */}
+          {/* Monthly usage */}
           <button
-            onClick={() => setIsKeyModalOpen(true)}
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium border transition ${
-              hasKey
-                ? 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
-            }`}
+            onClick={() => setIsUsageModalOpen(true)}
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium border transition bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
           >
-            <span className={`w-1.5 h-1.5 rounded-full ${hasKey ? 'bg-emerald-500' : 'bg-amber-500'}`} />
-            <span className="hidden sm:inline">{hasKey ? 'Gemini Connected' : 'Set Gemini Key'}</span>
+            <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />
+            <span className="hidden sm:inline">{usageLabel}</span>
           </button>
 
           {/* User profile & Logout */}
@@ -69,7 +82,11 @@ export const Navbar = ({ onToggleSidebar }) => {
         </div>
       </header>
 
-      <ApiKeyModal isOpen={isKeyModalOpen} onClose={() => setIsKeyModalOpen(false)} />
+      <UsageModal
+        isOpen={isUsageModalOpen}
+        onClose={() => setIsUsageModalOpen(false)}
+        usage={usage}
+      />
     </>
   );
 };
