@@ -1,0 +1,22 @@
+{
+  "name": "applywise-internship-copilot",
+  "version": "1.0.0",
+  "description": "ApplyWise – AI Internship Copilot Full Stack Web Application",
+  "scripts": {
+    "server": "cd server && npm run dev",
+    "client": "cd client && npm run dev",
+    "build:client": "cd client && npm run build",
+    "start": "cd server && npm start"
+  },
+  "keywords": [
+    "internship",
+    "ai",
+    "gemini",
+    "copilot",
+    "resume-analyzer",
+    "interview-prep",
+    "application-tracker"
+  ],
+  "author": "",
+  "license": "MIT"
+}

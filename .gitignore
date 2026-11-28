@@ -1,0 +1,26 @@
+
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Environment variables and secret keys
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+!**/.env.example
+
+# Build files
+dist/
+build/
+
+# Private uploaded resumes
+server/uploads/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# System files
+.DS_Store
