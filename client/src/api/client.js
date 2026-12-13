@@ -1,6 +1,6 @@
 import axios from 'axios';
 
-const API_REQUEST_TIMEOUT_MS = 60_000;
+const API_REQUEST_TIMEOUT_MS = 150_000;
 
 const api = axios.create({
   baseURL: 'https://applywise-ai-internship-copilot.onrender.com/api',

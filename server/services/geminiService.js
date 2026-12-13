@@ -1,7 +1,7 @@
 const { GoogleGenerativeAI } = require('@google/generative-ai');
 
-const GEMINI_REQUEST_TIMEOUT_MS = 60_000;
-const GEMINI_TIMEOUT_MESSAGE = 'Gemini took longer than 60 seconds to respond. Please try again.';
+const GEMINI_REQUEST_TIMEOUT_MS = 150_000;
+const GEMINI_TIMEOUT_MESSAGE = `Gemini took longer than ${GEMINI_REQUEST_TIMEOUT_MS / 1000} seconds to respond. Please try again.`;
 
 const createGeminiTimeoutError = () => {
   const error = new Error(GEMINI_TIMEOUT_MESSAGE);
