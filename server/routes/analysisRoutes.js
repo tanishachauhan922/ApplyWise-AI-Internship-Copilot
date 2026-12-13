@@ -79,7 +79,7 @@ router.post('/', async (req, res) => {
     });
   } catch (error) {
     console.error('Job analysis error:', error);
-    return res.status(500).json({
+    return res.status(error.statusCode || 500).json({
       message: error.message || 'Failed to complete job description analysis',
     });
   }

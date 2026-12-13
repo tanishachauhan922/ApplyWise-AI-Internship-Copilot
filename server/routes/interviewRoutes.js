@@ -94,14 +94,16 @@ router.get('/readiness', async (req, res) => {
 router.post('/generate', async (req, res) => {
   try {
     let { jobTitle, company, jobDescription, analysisId } = req.body;
+    let linkedAnalysis = null;
 
-    if (analysisId && (!jobTitle || !jobDescription)) {
-      const existingAnalysis = await Analysis.findOne({ _id: analysisId, user: req.user.id });
-      if (existingAnalysis) {
-        jobTitle = jobTitle || existingAnalysis.jobTitle;
-        company = company || existingAnalysis.company;
-        jobDescription = jobDescription || existingAnalysis.jobDescription;
+    if (analysisId) {
+      linkedAnalysis = await Analysis.findOne({ _id: analysisId, user: req.user.id });
+      if (!linkedAnalysis) {
+        return res.status(404).json({ message: 'Job analysis not found' });
       }
+      jobTitle = jobTitle || linkedAnalysis.jobTitle;
+      company = company || linkedAnalysis.company;
+      jobDescription = jobDescription || linkedAnalysis.jobDescription;
     }
 
     if (!jobTitle) {
@@ -114,25 +116,41 @@ router.post('/generate', async (req, res) => {
       });
     }
 
+    let resume = linkedAnalysis?.resume
+      ? await Resume.findOne({ _id: linkedAnalysis.resume, user: req.user.id })
+      : null;
+    if (!resume) {
+      resume = await Resume.findOne({ user: req.user.id, isActive: true });
+    }
+    if (!resume) {
+      resume = await Resume.findOne({ user: req.user.id }).sort({ createdAt: -1 });
+    }
+    if (!resume?.extractedText?.trim()) {
+      return res.status(400).json({
+        message: 'Upload a resume with readable text before generating tailored interview questions.',
+      });
+    }
+
     const customKey = req.headers['x-gemini-api-key'];
 
     const aiResult = await generateInterviewQuestions(
       jobTitle.trim(),
       (company || '').trim(),
       jobDescription.trim(),
+      resume.extractedText,
       customKey
     );
 
     const prepRecord = new InterviewPrep({
       user: req.user.id,
-      analysis: analysisId || null,
+      analysis: linkedAnalysis?._id || null,
       jobTitle: jobTitle.trim(),
       company: (company || '').trim(),
       jobDescription: jobDescription.trim(),
-      technicalQuestions: aiResult.technicalQuestions || [],
-      hrQuestions: aiResult.hrQuestions || [],
-      situationalQuestions: aiResult.situationalQuestions || [],
-      generalTips: aiResult.generalTips || [],
+      technicalQuestions: aiResult.technicalQuestions,
+      hrQuestions: aiResult.hrQuestions,
+      situationalQuestions: aiResult.situationalQuestions,
+      generalTips: aiResult.generalTips,
       practicedQuestions: [],
     });
 
@@ -144,7 +162,7 @@ router.post('/generate', async (req, res) => {
     });
   } catch (error) {
     console.error('Interview prep generation error:', error);
-    return res.status(500).json({
+    return res.status(error.statusCode || 500).json({
       message: error.message || 'Failed to generate interview preparation kit',
     });
   }

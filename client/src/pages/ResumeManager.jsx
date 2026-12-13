@@ -14,6 +14,7 @@ import {
   setActiveResume,
   deleteResume,
 } from '../api/resume';
+import { getApiErrorMessage } from '../api/client';
 import Modal from '../components/Modal';
 
 export const ResumeManager = () => {
@@ -63,13 +64,13 @@ export const ResumeManager = () => {
     try {
       const res = await uploadResumePDF(file);
       setSuccess(`"${file.name}" uploaded and parsed successfully (${res.numPages} pages).`);
-      if (fileInputRef.current) fileInputRef.current.value = '';
       await loadResumes();
     } catch (err) {
       console.error(err);
-      setError(err.response?.data?.message || 'Failed to process PDF resume.');
+      setError(getApiErrorMessage(err, 'Failed to process PDF resume.'));
     } finally {
       setUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 

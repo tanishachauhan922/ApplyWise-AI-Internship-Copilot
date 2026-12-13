@@ -14,6 +14,7 @@ import {
 import { getAllResumes } from '../api/resume';
 import { runJobAnalysis, getAnalysisById, getAllAnalyses } from '../api/analyzer';
 import { createApplication } from '../api/tracker';
+import { getApiErrorMessage } from '../api/client';
 import ScoreMeter from '../components/ScoreMeter';
 
 export const JobAnalyzer = () => {
@@ -91,10 +92,10 @@ export const JobAnalyzer = () => {
       setRecentAnalyses((prev) => [data.analysis, ...prev]);
     } catch (err) {
       console.error(err);
-      setError(
-        err.response?.data?.message ||
-          'Failed to run analysis. Check your Gemini API Key in the top right.'
-      );
+      setError(getApiErrorMessage(
+        err,
+        'Failed to run analysis. Check your Gemini API Key in the top right.'
+      ));
     } finally {
       setAnalyzing(false);
     }

@@ -25,6 +25,7 @@ import {
   deleteInterviewPrep,
   togglePracticedQuestion,
 } from '../api/interview';
+import { getApiErrorMessage } from '../api/client';
 
 export const InterviewPrep = () => {
   const location = useLocation();
@@ -102,10 +103,10 @@ export const InterviewPrep = () => {
       await loadHistory();
     } catch (err) {
       console.error(err);
-      setError(
-        err.response?.data?.message ||
-          'Failed to generate interview questions. Please verify your Gemini API key.'
-      );
+      setError(getApiErrorMessage(
+        err,
+        'Failed to generate interview questions. Please verify your Gemini API key.'
+      ));
     } finally {
       setLoading(false);
     }
@@ -178,7 +179,15 @@ export const InterviewPrep = () => {
     });
     text += `=== BEHAVIORAL QUESTIONS ===\n`;
     prepResult.hrQuestions?.forEach((q, i) => {
-      text += `${i + 1}. ${q.question}\n   Purpose: ${q.purpose}\n   STAR Tip: ${q.starTip}\n\n`;
+      text += `${i + 1}. ${q.question}\n   Purpose: ${q.purpose}\n   STAR Tip: ${q.starTip}\n   Response Guidance: ${q.sampleResponseGuidance}\n\n`;
+    });
+    text += `=== SITUATIONAL ROLE SCENARIOS ===\n`;
+    prepResult.situationalQuestions?.forEach((q, i) => {
+      text += `${i + 1}. ${q.scenario}\n   ${q.question}\n   Best Approach: ${q.bestApproach}\n\n`;
+    });
+    text += `=== ROLE-SPECIFIC SUCCESS TIPS ===\n`;
+    prepResult.generalTips?.forEach((tip, i) => {
+      text += `${i + 1}. ${tip}\n`;
     });
     navigator.clipboard.writeText(text);
     setCopied(true);
@@ -460,7 +469,7 @@ export const InterviewPrep = () => {
                 <div className="p-4 rounded-xl bg-white border border-slate-200 shadow-xs">
                   <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-700 mb-2 flex items-center gap-1.5">
                     <Lightbulb className="w-4 h-4 text-amber-500" />
-                    Key Preparation Tips
+                    Role-Specific Success Tips
                   </h3>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-slate-600">
                     {prepResult.generalTips.map((tip, idx) => (
@@ -539,6 +548,7 @@ export const InterviewPrep = () => {
                                 )}
                               </div>
                             </div>
+
                           </div>
 
                           <button onClick={() => toggleTech(idx)} className="text-slate-400 p-1">
@@ -657,6 +667,58 @@ export const InterviewPrep = () => {
                             )}
                           </div>
                         )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Situational Scenarios */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                    <HelpCircle className="w-4 h-4 text-blue-600" />
+                    Situational Role Scenarios ({prepResult.situationalQuestions?.length || 0})
+                  </h3>
+                  <span className="text-[11px] text-slate-500">
+                    Click checkmark to track practice
+                  </span>
+                </div>
+
+                <div className="space-y-2">
+                  {prepResult.situationalQuestions?.map((q, idx) => {
+                    const isPracticed = prepResult.practicedQuestions?.includes(q.question);
+
+                    return (
+                      <div
+                        key={idx}
+                        className={`bg-white rounded-xl border shadow-xs overflow-hidden transition ${
+                          isPracticed ? 'border-emerald-300 ring-1 ring-emerald-300' : 'border-slate-200'
+                        }`}
+                      >
+                        <div className="p-3.5 flex items-start gap-2.5">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleQuestionPracticed(q.question)}
+                            className={`w-6 h-6 rounded-md flex items-center justify-center shrink-0 mt-0.5 border transition ${
+                              isPracticed
+                                ? 'bg-emerald-600 text-white border-emerald-600'
+                                : 'bg-white text-slate-400 border-slate-300 hover:border-slate-400'
+                            }`}
+                            title={isPracticed ? 'Marked as Practiced' : 'Mark as Practiced'}
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                          </button>
+                          <div className="flex-1 space-y-2">
+                            <p className="text-xs font-semibold text-slate-900">{q.scenario}</p>
+                            <p className="text-xs text-slate-700">{q.question}</p>
+                            {q.bestApproach && (
+                              <p className="text-xs text-slate-600 leading-relaxed bg-slate-50 p-2.5 rounded-lg border border-slate-200">
+                                <strong className="text-slate-800">Best approach:</strong> {q.bestApproach}
+                              </p>
+                            )}
+                          </div>
+                        </div>
                       </div>
                     );
                   })}

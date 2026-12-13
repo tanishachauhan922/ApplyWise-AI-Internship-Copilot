@@ -39,6 +39,9 @@ router.post('/upload', upload.single('resume'), async (req, res) => {
         experienceSummary = aiExtracted.experienceSummary || '';
       }
     } catch (aiErr) {
+      if (aiErr.code === 'GEMINI_TIMEOUT') {
+        throw aiErr;
+      }
       console.warn('AI skill extraction skipped/failed, continuing with raw text:', aiErr.message);
     }
 
@@ -72,7 +75,9 @@ router.post('/upload', upload.single('resume'), async (req, res) => {
         fs.unlinkSync(req.file.path);
       } catch (uErr) {}
     }
-    return res.status(500).json({ message: error.message || 'Failed to process resume' });
+    return res.status(error.statusCode || 500).json({
+      message: error.message || 'Failed to process resume',
+    });
   }
 });
 

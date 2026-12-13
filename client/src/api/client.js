@@ -1,11 +1,21 @@
 import axios from 'axios';
 
+const API_REQUEST_TIMEOUT_MS = 60_000;
+
 const api = axios.create({
   baseURL: 'https://applywise-ai-internship-copilot.onrender.com/api',
+  timeout: API_REQUEST_TIMEOUT_MS,
   headers: {
     'Content-Type': 'application/json',
   },
 });
+
+export const getApiErrorMessage = (error, fallback) => {
+  if (error?.code === 'ECONNABORTED' || error?.code === 'ETIMEDOUT') {
+    return `This request timed out after ${API_REQUEST_TIMEOUT_MS / 1000} seconds. Please try again.`;
+  }
+  return error?.response?.data?.message || fallback;
+};
 
 // Request interceptor to attach the authenticated user's token
 api.interceptors.request.use(

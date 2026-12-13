@@ -1,5 +1,15 @@
 const { GoogleGenerativeAI } = require('@google/generative-ai');
 
+const GEMINI_REQUEST_TIMEOUT_MS = 60_000;
+const GEMINI_TIMEOUT_MESSAGE = 'Gemini took longer than 60 seconds to respond. Please try again.';
+
+const createGeminiTimeoutError = () => {
+  const error = new Error(GEMINI_TIMEOUT_MESSAGE);
+  error.statusCode = 504;
+  error.code = 'GEMINI_TIMEOUT';
+  return error;
+};
+
 /**
  * Get Gemini model instance using passed key or environment variable
  */
@@ -12,22 +22,31 @@ const getGeminiModel = (customApiKey, modelName = 'gemini-3.8-flash') => {
   return genAI.getGenerativeModel({ model: modelName });
 };
 
+const generateGeminiContent = async (model, request, timeoutMs = GEMINI_REQUEST_TIMEOUT_MS) => {
+  try {
+    return await model.generateContent(request, { timeout: timeoutMs });
+  } catch (error) {
+    if (!/abort|timeout/i.test(error?.message || '')) {
+      throw error;
+    }
+
+    throw createGeminiTimeoutError();
+  }
+};
+
 /**
  * Helper to safely parse JSON from Gemini's text response
  */
 const parseGeminiJSON = (rawText) => {
   try {
     let clean = rawText.trim();
-    // Remove markdown json code block if present
-    if (clean.startsWith('```json')) {
-      clean = clean.replace(/^```json\s*/i, '').replace(/```\s*$/i, '');
-    } else if (clean.startsWith('```')) {
-      clean = clean.replace(/^```\s*/, '').replace(/```\s*$/i, '');
+    const fencedJson = clean.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+    if (fencedJson) {
+      clean = fencedJson[1];
     }
     return JSON.parse(clean.trim());
-  } catch (err) {
-    console.error('Failed to parse Gemini response as JSON:', rawText);
-    throw new Error('Could not parse AI response into structured data. Please try again.');
+  } catch {
+    throw new Error('Could not parse AI response into structured JSON.');
   }
 };
 
@@ -54,7 +73,7 @@ Return ONLY a valid JSON object with the following schema:
 Do not include any markdown wrappers or preamble outside the json.
 `;
 
-  const result = await model.generateContent(prompt);
+  const result = await generateGeminiContent(model, prompt);
   const responseText = result.response.text();
   return parseGeminiJSON(responseText);
 };
@@ -120,19 +139,25 @@ Return ONLY a valid JSON object strictly adhering to this structure:
 }
 `;
 
-  const result = await model.generateContent(prompt);
+  const result = await generateGeminiContent(model, prompt);
   const responseText = result.response.text();
   return parseGeminiJSON(responseText);
 };
 
 /**
- * Generate AI Interview Preparation Questions (Technical + HR + Situational)
+ * Generate and validate a resume-grounded interview preparation guide.
  */
-const generateInterviewQuestions = async (jobTitle, company, jobDescription, customApiKey) => {
+const generateInterviewQuestions = async (
+  jobTitle,
+  company,
+  jobDescription,
+  resumeText,
+  customApiKey
+) => {
   const model = getGeminiModel(customApiKey);
 
   const prompt = `
-You are a lead technical interviewer and HR director preparing an interview prep kit for an internship candidate.
+You are a lead technical interviewer and HR director creating a personalized interview guide for an internship candidate.
 Role: ${jobTitle}
 Company: ${company || 'Technology Company'}
 Job Description:
@@ -140,34 +165,26 @@ Job Description:
 ${jobDescription.slice(0, 8000)}
 """
 
-Generate a targeted internship interview preparation guide. Include:
-1. technicalQuestions: 5 technical questions likely to be asked for this internship. Each item should have:
-   - "question": The exact question.
-   - "category": e.g. "Data Structures", "System Design Basics", "React / Frontend", "Database & SQL", "APIs".
-   - "difficulty": "Easy", "Medium", or "Hard".
-   - "keyConcepts": Array of 2-4 key technical terms or concepts the interviewer is testing for.
-   - "sampleAnswerOutline": A clear, structured outline or high-level model answer to impress the interviewer.
+Candidate resume:
+"""
+${resumeText.slice(0, 10000)}
+"""
 
-2. hrQuestions: 4 behavioral & HR questions tailored to internship candidates. Each item should have:
-   - "question": Behavioral question (e.g., "Tell me about a time you resolved a merge conflict or group disagreement").
-   - "purpose": Why the recruiter asks this question.
-   - "starTip": Specific tip on how to structure the Situation, Task, Action, and Result.
-   - "sampleResponseGuidance": Key elements to include in the story.
+Use the candidate's actual skills, projects, coursework, experience, and gaps from the resume together with the responsibilities and requirements in the job description. Questions, scenarios, answer outlines, and tips must be specifically grounded in both; do not use generic templates or claim the candidate has experience not shown in the resume. If evidence is limited, frame questions around relevant transferable skills and learning approach.
 
-3. situationalQuestions: 3 situational role-specific scenarios an intern will encounter. Each item should have:
-   - "scenario": Brief workplace scenario.
-   - "question": "What would you do?" question.
-   - "bestApproach": Recommended professional and proactive approach.
+Return ONLY one valid JSON object with exactly these four top-level keys, exactly these array counts, and exactly the listed fields on each object. All text values must be non-empty strings. Requirements:
+- technicalQuestions has exactly 5 objects; each has question, category, difficulty, keyConcepts, sampleAnswerOutline. difficulty is exactly Easy, Medium, or Hard; keyConcepts is an array of 2-4 non-empty strings.
+- hrQuestions has exactly 4 objects; each has question, purpose, starTip, sampleResponseGuidance.
+- situationalQuestions has exactly 3 objects; each has scenario, question, bestApproach. The scenarios are realistic internship workplace challenges tailored to this role.
+- generalTips has exactly 4 practical, actionable tips tailored to this role and job description.
 
-4. generalTips: 4 specific tips for succeeding in interviews for this exact role.
-
-Return ONLY a valid JSON object strictly adhering to this structure:
+Use this exact shape (the sample text is illustrative):
 {
   "technicalQuestions": [
     {
       "question": "...",
       "category": "...",
-      "difficulty": "Medium",
+      "difficulty": "Easy",
       "keyConcepts": ["...", "..."],
       "sampleAnswerOutline": "..."
     }
@@ -187,13 +204,115 @@ Return ONLY a valid JSON object strictly adhering to this structure:
       "bestApproach": "..."
     }
   ],
-  "generalTips": ["..."]
+  "generalTips": ["...", "...", "...", "..."]
 }
+Do not include markdown, comments, extra keys, or text outside the JSON.
 `;
 
-  const result = await model.generateContent(prompt);
-  const responseText = result.response.text();
-  return parseGeminiJSON(responseText);
+  const expectedKeys = {
+    technicalQuestions: ['question', 'category', 'difficulty', 'keyConcepts', 'sampleAnswerOutline'],
+    hrQuestions: ['question', 'purpose', 'starTip', 'sampleResponseGuidance'],
+    situationalQuestions: ['scenario', 'question', 'bestApproach'],
+  };
+  const validate = (data) => {
+    const issues = [];
+    const topLevelKeys = ['technicalQuestions', 'hrQuestions', 'situationalQuestions', 'generalTips'];
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
+      return ['The response must be a JSON object.'];
+    }
+
+    if (Object.keys(data).length !== topLevelKeys.length ||
+        topLevelKeys.some((key) => !Object.prototype.hasOwnProperty.call(data, key))) {
+      issues.push(`The response must contain exactly these top-level keys: ${topLevelKeys.join(', ')}.`);
+    }
+
+    const expectedCounts = {
+      technicalQuestions: 5,
+      hrQuestions: 4,
+      situationalQuestions: 3,
+      generalTips: 4,
+    };
+
+    Object.entries(expectedCounts).forEach(([section, count]) => {
+      if (!Array.isArray(data[section]) || data[section].length !== count) {
+        issues.push(`${section} must contain exactly ${count} items.`);
+        return;
+      }
+
+      data[section].forEach((item, index) => {
+        if (section === 'generalTips') {
+          if (typeof item !== 'string' || !item.trim()) {
+            issues.push(`generalTips item ${index + 1} must be a non-empty string.`);
+          }
+          return;
+        }
+
+        const fields = expectedKeys[section];
+        if (!item || typeof item !== 'object' || Array.isArray(item) ||
+            Object.keys(item).length !== fields.length ||
+            fields.some((field) => !Object.prototype.hasOwnProperty.call(item, field))) {
+          issues.push(`${section} item ${index + 1} must contain exactly: ${fields.join(', ')}.`);
+          return;
+        }
+
+        fields.forEach((field) => {
+          if (field === 'keyConcepts') {
+            if (!Array.isArray(item[field]) || item[field].length < 2 || item[field].length > 4 ||
+                item[field].some((concept) => typeof concept !== 'string' || !concept.trim())) {
+              issues.push(`technicalQuestions item ${index + 1} keyConcepts must contain 2-4 non-empty strings.`);
+            }
+          } else if (typeof item[field] !== 'string' || !item[field].trim()) {
+            issues.push(`${section} item ${index + 1} ${field} must be a non-empty string.`);
+          }
+        });
+
+        if (section === 'technicalQuestions' &&
+            !['Easy', 'Medium', 'Hard'].includes(item.difficulty)) {
+          issues.push(`technicalQuestions item ${index + 1} difficulty must be Easy, Medium, or Hard.`);
+        }
+      });
+    });
+
+    return issues;
+  };
+
+  let correction = '';
+  const deadline = Date.now() + GEMINI_REQUEST_TIMEOUT_MS;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) {
+      throw createGeminiTimeoutError();
+    }
+
+    const result = await generateGeminiContent(
+      model,
+      {
+        contents: [{ role: 'user', parts: [{ text: `${prompt}${correction}` }] }],
+        generationConfig: { responseMimeType: 'application/json' },
+      },
+      remainingMs
+    );
+
+    let response;
+    try {
+      response = parseGeminiJSON(result.response.text());
+    } catch (error) {
+      correction = `\nThe previous response was invalid: ${error.message} Regenerate the complete JSON object, following the schema exactly.`;
+      continue;
+    }
+
+    const issues = validate(response);
+    if (issues.length === 0) {
+      return response;
+    }
+    correction = `\nThe previous response failed validation: ${issues.join(' ')} Regenerate the complete JSON object and correct every issue.`;
+  }
+
+  const error = new Error(
+    'Gemini could not generate a valid interview guide after retrying. Please try again.'
+  );
+  error.statusCode = 502;
+  throw error;
 };
 
 module.exports = {

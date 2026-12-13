@@ -13,6 +13,9 @@ import {
   Calendar,
   Bell,
   Clock,
+  AlertTriangle,
+  Lightbulb,
+  FileCheck,
 } from 'lucide-react';
 import {
   getApplications,
@@ -21,9 +24,11 @@ import {
   updateApplicationStatus,
   deleteApplication,
   getApplicationStats,
+  getApplicationById,
 } from '../api/tracker';
 import StatusBadge from '../components/StatusBadge';
 import Modal from '../components/Modal';
+import ScoreMeter from '../components/ScoreMeter';
 
 const STATUS_OPTIONS = ['Applied', 'Interview', 'Shortlisted', 'Rejected'];
 
@@ -37,6 +42,10 @@ export const ApplicationTracker = () => {
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingApp, setEditingApp] = useState(null);
+  const [isDetailsModalOpen, setIsDetailsModalOpen] = useState(false);
+  const [detailsApplication, setDetailsApplication] = useState(null);
+  const [loadingDetails, setLoadingDetails] = useState(false);
+  const [detailsError, setDetailsError] = useState('');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
@@ -119,6 +128,28 @@ export const ApplicationTracker = () => {
     );
     setFormFollowUpNote(app.followUpNote || '');
     setIsModalOpen(true);
+  };
+
+  const handleOpenDetails = async (appId) => {
+    setDetailsApplication(null);
+    setDetailsError('');
+    setLoadingDetails(true);
+    setIsDetailsModalOpen(true);
+    try {
+      const data = await getApplicationById(appId);
+      setDetailsApplication(data.application);
+    } catch (err) {
+      console.error(err);
+      setDetailsError(err.response?.data?.message || 'Failed to load application details.');
+    } finally {
+      setLoadingDetails(false);
+    }
+  };
+
+  const handleCloseDetails = () => {
+    setIsDetailsModalOpen(false);
+    setDetailsApplication(null);
+    setDetailsError('');
   };
 
   const handleSaveApplication = async (e) => {
@@ -307,26 +338,34 @@ export const ApplicationTracker = () => {
                   return (
                     <tr key={app._id} className="hover:bg-slate-50/80 transition">
                       <td className="py-3 px-4">
-                        <div className="font-semibold text-slate-900">{app.role}</div>
-                        <div className="text-[11px] text-slate-500 flex items-center gap-1.5 mt-0.5">
-                          <Building className="w-3 h-3 text-slate-400" />
-                          <span>{app.company}</span>
-                          {app.jobUrl && (
-                            <a
-                              href={app.jobUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="text-blue-600 hover:underline"
-                              title="Open Link"
-                            >
-                              <ExternalLink className="w-3 h-3 inline" />
-                            </a>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenDetails(app._id)}
+                          aria-label={`View application details for ${app.role} at ${app.company}`}
+                          className="block text-left rounded cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+                        >
+                          <div className="font-semibold text-slate-900 hover:text-blue-700">{app.role}</div>
+                          <div className="text-[11px] text-slate-500 flex items-center gap-1.5 mt-0.5">
+                            <Building className="w-3 h-3 text-slate-400" />
+                            <span>{app.company}</span>
+                          </div>
+                          {app.notes && (
+                            <p className="text-[11px] text-slate-400 mt-0.5 max-w-xs truncate italic">
+                              "{app.notes}"
+                            </p>
                           )}
-                        </div>
-                        {app.notes && (
-                          <p className="text-[11px] text-slate-400 mt-0.5 max-w-xs truncate italic">
-                            "{app.notes}"
-                          </p>
+                        </button>
+                        {app.jobUrl && (
+                          <a
+                            href={app.jobUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="mt-1 inline-block text-blue-600 hover:underline"
+                            title="Open job link"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
                         )}
                       </td>
 
@@ -629,6 +668,291 @@ export const ApplicationTracker = () => {
             </button>
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        isOpen={isDetailsModalOpen}
+        onClose={handleCloseDetails}
+        title="Application Details"
+        maxWidth="max-w-2xl"
+      >
+        {loadingDetails ? (
+          <div className="py-8 text-center text-xs text-slate-500">Loading application details...</div>
+        ) : detailsError ? (
+          <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-800">
+            {detailsError}
+          </div>
+        ) : detailsApplication ? (
+          <div className="space-y-5 text-xs">
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+              <div>
+                <h3 className="text-base font-semibold text-slate-900">{detailsApplication.role}</h3>
+                <p className="mt-1 text-slate-600 flex items-center gap-1.5">
+                  <Building className="w-3.5 h-3.5 text-slate-400" />
+                  {detailsApplication.company}
+                  {detailsApplication.location && (
+                    <span className="ml-1 inline-flex items-center gap-1 text-slate-500">
+                      <MapPin className="w-3 h-3" /> {detailsApplication.location}
+                    </span>
+                  )}
+                </p>
+              </div>
+              <StatusBadge status={detailsApplication.status} />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
+                <p className="text-[10px] uppercase tracking-wider font-semibold text-slate-500">Application date</p>
+                <p className="mt-1 text-slate-900">
+                  {detailsApplication.appliedDate
+                    ? new Date(detailsApplication.appliedDate).toLocaleDateString()
+                    : '—'}
+                </p>
+              </div>
+              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
+                <p className="text-[10px] uppercase tracking-wider font-semibold text-slate-500">Compensation / stipend</p>
+                <p className="mt-1 text-slate-900">{detailsApplication.salary || '—'}</p>
+              </div>
+              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
+                <p className="text-[10px] uppercase tracking-wider font-semibold text-slate-500">Match score</p>
+                <p className="mt-1 text-slate-900">
+                  {typeof detailsApplication.matchScore === 'number'
+                    ? `${detailsApplication.matchScore}%`
+                    : '—'}
+                </p>
+              </div>
+              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
+                <p className="text-[10px] uppercase tracking-wider font-semibold text-slate-500">Deadline</p>
+                <p className="mt-1 text-slate-900">
+                  {detailsApplication.deadlineDate
+                    ? new Date(detailsApplication.deadlineDate).toLocaleDateString()
+                    : '—'}
+                </p>
+              </div>
+              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
+                <p className="text-[10px] uppercase tracking-wider font-semibold text-slate-500">Interview date</p>
+                <p className="mt-1 text-slate-900">
+                  {detailsApplication.interviewDate
+                    ? new Date(detailsApplication.interviewDate).toLocaleDateString()
+                    : '—'}
+                </p>
+              </div>
+              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
+                <p className="text-[10px] uppercase tracking-wider font-semibold text-slate-500">Follow-up date</p>
+                <p className="mt-1 text-slate-900">
+                  {detailsApplication.followUpDate
+                    ? new Date(detailsApplication.followUpDate).toLocaleDateString()
+                    : '—'}
+                </p>
+              </div>
+            </div>
+
+            {detailsApplication.jobUrl && (
+              <div>
+                <p className="text-[10px] uppercase tracking-wider font-semibold text-slate-500 mb-1">Job posting</p>
+                <a
+                  href={detailsApplication.jobUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-blue-600 hover:underline break-all"
+                >
+                  {detailsApplication.jobUrl}
+                  <ExternalLink className="w-3 h-3 shrink-0" />
+                </a>
+              </div>
+            )}
+
+            {detailsApplication.linkedAnalysis && (
+              <div className="space-y-3.5 border-t border-slate-100 pt-4">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-700">
+                  Original Job Match Analysis
+                </h3>
+
+                <div className="bg-white rounded-xl p-4 border border-slate-200 shadow-xs">
+                  <div className="flex flex-col sm:flex-row items-center gap-5 justify-between pb-4 border-b border-slate-100">
+                    <div className="text-center sm:text-left">
+                      <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+                        Match Assessment
+                      </span>
+                      <h4 className="text-base font-bold text-slate-900 mt-1.5">
+                        {detailsApplication.linkedAnalysis.jobTitle || detailsApplication.role}
+                      </h4>
+                      <p className="text-xs text-slate-500">
+                        {detailsApplication.linkedAnalysis.company || detailsApplication.company || 'Role'}
+                      </p>
+                    </div>
+                    <ScoreMeter
+                      score={detailsApplication.linkedAnalysis.matchScore}
+                      breakdown={detailsApplication.linkedAnalysis.scoreBreakdown}
+                    />
+                  </div>
+
+                  {detailsApplication.linkedAnalysis.summaryVerdict && (
+                    <div className="mt-4 p-3.5 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700 leading-relaxed">
+                      <p className="text-[11px] font-semibold text-slate-900 uppercase tracking-wider mb-1">
+                        Summary Verdict
+                      </p>
+                      {detailsApplication.linkedAnalysis.summaryVerdict}
+                    </div>
+                  )}
+                </div>
+
+                {detailsApplication.linkedAnalysis.matchedSkills?.length > 0 && (
+                  <div className="bg-white rounded-xl p-4 border border-slate-200 shadow-xs">
+                    <h4 className="text-xs font-semibold uppercase tracking-wider text-emerald-800 mb-2.5 flex items-center gap-1.5">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                      Matching Skills ({detailsApplication.linkedAnalysis.matchedSkills.length})
+                    </h4>
+                    <div className="flex flex-wrap gap-1.5">
+                      {detailsApplication.linkedAnalysis.matchedSkills.map((skill, idx) => (
+                        <span
+                          key={idx}
+                          className="text-xs font-medium px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200"
+                        >
+                          ✓ {skill}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="bg-white rounded-xl p-4 border border-slate-200 shadow-xs">
+                  <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-700 mb-3 flex items-center gap-1.5">
+                    <AlertTriangle className="w-4 h-4 text-amber-600" />
+                    Identified Skill Gaps ({detailsApplication.linkedAnalysis.missingSkills?.length || 0})
+                  </h4>
+                  {detailsApplication.linkedAnalysis.missingSkills?.length > 0 ? (
+                    <div className="space-y-2.5">
+                      {detailsApplication.linkedAnalysis.missingSkills.map((gap, idx) => (
+                        <div key={idx} className="p-3 rounded-lg bg-slate-50 border border-slate-200">
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-bold text-slate-900">{gap.name}</span>
+                            <span
+                              className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${
+                                gap.priority === 'Critical'
+                                  ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                                  : gap.priority === 'Important'
+                                  ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                                  : 'bg-slate-100 text-slate-600 border border-slate-200'
+                              }`}
+                            >
+                              {gap.priority}
+                            </span>
+                          </div>
+                          {gap.recommendation && (
+                            <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                              <span className="font-medium text-slate-700">How to bridge:</span> {gap.recommendation}
+                            </p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-slate-500">
+                      No major skill gaps identified! Your resume closely matches this job description.
+                    </p>
+                  )}
+                </div>
+
+                {detailsApplication.linkedAnalysis.improvementSuggestions?.length > 0 && (
+                  <div className="bg-white rounded-xl p-4 border border-slate-200 shadow-xs">
+                    <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-700 mb-2.5 flex items-center gap-1.5">
+                      <Lightbulb className="w-4 h-4 text-slate-500" />
+                      Recommendations
+                    </h4>
+                    <ul className="space-y-1.5 text-xs text-slate-600">
+                      {detailsApplication.linkedAnalysis.improvementSuggestions.map((suggestion, idx) => (
+                        <li key={idx} className="flex items-start gap-2">
+                          <span className="text-slate-400 font-bold">•</span>
+                          <span>{suggestion}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {detailsApplication.linkedAnalysis.resumeBulletSuggestions?.length > 0 && (
+                  <div className="bg-white rounded-xl p-4 border border-slate-200 shadow-xs">
+                    <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-700 mb-2.5 flex items-center gap-1.5">
+                      <FileCheck className="w-4 h-4 text-blue-600" />
+                      Suggested Resume Bullet Points
+                    </h4>
+                    <div className="space-y-2">
+                      {detailsApplication.linkedAnalysis.resumeBulletSuggestions.map((bullet, idx) => (
+                        <div
+                          key={idx}
+                          className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-xs font-mono text-slate-800 leading-relaxed"
+                        >
+                          {bullet}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {detailsApplication.linkedAnalysis.jobDescription && (
+                  <div className="bg-white rounded-xl p-4 border border-slate-200 shadow-xs">
+                    <h4 className="text-[10px] uppercase tracking-wider font-semibold text-slate-500 mb-1">
+                      Analyzed Job Description
+                    </h4>
+                    <p className="whitespace-pre-wrap leading-relaxed text-slate-700">
+                      {detailsApplication.linkedAnalysis.jobDescription}
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div>
+              <p className="text-[10px] uppercase tracking-wider font-semibold text-slate-500 mb-1">Job description</p>
+              <p className="whitespace-pre-wrap leading-relaxed text-slate-700">
+                {detailsApplication.jobDescription || 'No job description saved.'}
+              </p>
+            </div>
+
+            <div>
+              <p className="text-[10px] uppercase tracking-wider font-semibold text-slate-500 mb-1">Notes</p>
+              <p className="whitespace-pre-wrap leading-relaxed text-slate-700">
+                {detailsApplication.notes || 'No notes saved.'}
+              </p>
+            </div>
+
+            {detailsApplication.followUpNote && (
+              <div>
+                <p className="text-[10px] uppercase tracking-wider font-semibold text-slate-500 mb-1">Follow-up note</p>
+                <p className="whitespace-pre-wrap leading-relaxed text-slate-700">{detailsApplication.followUpNote}</p>
+              </div>
+            )}
+
+            {(detailsApplication.linkedResume || detailsApplication.linkedAnalysis) && (
+              <div className="pt-3 border-t border-slate-100 space-y-1.5">
+                <p className="text-[10px] uppercase tracking-wider font-semibold text-slate-500">Linked records</p>
+                {detailsApplication.linkedResume && (
+                  <p className="text-slate-700">
+                    Resume: {detailsApplication.linkedResume.fileName || 'Linked resume'}
+                  </p>
+                )}
+                {detailsApplication.linkedAnalysis && (
+                  <p className="text-slate-700">
+                    Job analysis
+                    {typeof detailsApplication.linkedAnalysis.matchScore === 'number'
+                      ? `: ${detailsApplication.linkedAnalysis.matchScore}% match`
+                      : ''}
+                  </p>
+                )}
+              </div>
+            )}
+
+            <div className="pt-3 border-t border-slate-100 text-[10px] text-slate-400">
+              {detailsApplication.createdAt && (
+                <span>Created {new Date(detailsApplication.createdAt).toLocaleString()}</span>
+              )}
+              {detailsApplication.updatedAt && (
+                <span className="ml-3">Updated {new Date(detailsApplication.updatedAt).toLocaleString()}</span>
+              )}
+            </div>
+          </div>
+        ) : null}
       </Modal>
     </div>
   );
