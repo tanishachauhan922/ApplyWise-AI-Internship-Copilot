@@ -129,6 +129,38 @@ router.put('/:id/activate', async (req, res) => {
   }
 });
 
+// @route   POST /api/resumes/:id/extract-skills
+// @desc    Extract or refresh skills from an uploaded resume using Gemini
+router.post('/:id/extract-skills', async (req, res) => {
+  try {
+    const resume = await Resume.findOne({ _id: req.params.id, user: req.user.id });
+    if (!resume) {
+      return res.status(404).json({ message: 'Resume not found' });
+    }
+    if (!resume.extractedText?.trim()) {
+      return res.status(400).json({ message: 'Resume has no readable extracted text' });
+    }
+
+    const customKey = req.headers['x-gemini-api-key'];
+    const aiExtracted = await extractSkillsFromResume(resume.extractedText, customKey);
+    resume.detectedSkills = aiExtracted.detectedSkills || [];
+    if (aiExtracted.experienceSummary) {
+      resume.experienceSummary = aiExtracted.experienceSummary;
+    }
+    await resume.save();
+
+    return res.json({
+      message: 'Resume skills extracted successfully',
+      resume,
+    });
+  } catch (error) {
+    console.error('Resume skill extraction error:', error);
+    return res.status(error.statusCode || 500).json({
+      message: error.message || 'Failed to extract skills from resume',
+    });
+  }
+});
+
 // @route   DELETE /api/resumes/:id
 // @desc    Delete a resume
 router.delete('/:id', async (req, res) => {

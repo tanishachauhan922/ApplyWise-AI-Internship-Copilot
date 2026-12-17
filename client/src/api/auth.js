@@ -14,3 +14,8 @@ export const getCurrentUser = async () => {
   const res = await api.get('/auth/me');
   return res.data;
 };
+
+export const updateOverviewSkill = async ({ type, action, skill }) => {
+  const res = await api.patch('/auth/skills', { type, action, skill });
+  return res.data;
+};

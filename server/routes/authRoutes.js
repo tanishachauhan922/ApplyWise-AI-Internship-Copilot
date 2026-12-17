@@ -129,6 +129,79 @@ router.get('/me', authMiddleware, async (req, res) => {
   }
 });
 
+// @route   PATCH /api/auth/skills
+// @desc    Add or remove a skill shown in the overview
+router.patch('/skills', authMiddleware, async (req, res) => {
+  try {
+    const { type, action, skill } = req.body;
+    const normalizedSkill = typeof skill === 'string' ? skill.trim() : '';
+
+    if (!['mastered', 'improvement'].includes(type)) {
+      return res.status(400).json({ message: 'Invalid skill type.' });
+    }
+    if (!['add', 'remove'].includes(action)) {
+      return res.status(400).json({ message: 'Invalid skill action.' });
+    }
+    if (!normalizedSkill) {
+      return res.status(400).json({ message: 'Skill name is required.' });
+    }
+    if (normalizedSkill.length > 80) {
+      return res.status(400).json({ message: 'Skill name must be 80 characters or fewer.' });
+    }
+
+    const user = await User.findById(req.user.id);
+    if (!user) {
+      return res.status(404).json({ message: 'User not found.' });
+    }
+
+    const isMastered = type === 'mastered';
+    const manualField = isMastered ? 'manualMasteredSkills' : 'manualImprovementSkills';
+    const excludedField = isMastered ? 'excludedMasteredSkills' : 'excludedImprovementSkills';
+    const normalized = normalizedSkill.toLowerCase();
+    const existingManual = user[manualField].find(
+      (item) => item.toLowerCase() === normalized
+    );
+    const existingExcluded = user[excludedField].find(
+      (item) => item.toLowerCase() === normalized
+    );
+
+    if (action === 'add') {
+      if (!existingManual) {
+        user[manualField].push(normalizedSkill);
+      }
+      if (existingExcluded) {
+        user[excludedField] = user[excludedField].filter(
+          (item) => item.toLowerCase() !== normalized
+        );
+      }
+    } else {
+      if (existingManual) {
+        user[manualField] = user[manualField].filter(
+          (item) => item.toLowerCase() !== normalized
+        );
+      }
+      if (!existingExcluded) {
+        user[excludedField].push(normalizedSkill);
+      }
+    }
+
+    await user.save();
+
+    return res.json({
+      message: action === 'add' ? 'Skill added.' : 'Skill removed.',
+      skills: {
+        manualMasteredSkills: user.manualMasteredSkills,
+        manualImprovementSkills: user.manualImprovementSkills,
+        excludedMasteredSkills: user.excludedMasteredSkills,
+        excludedImprovementSkills: user.excludedImprovementSkills,
+      },
+    });
+  } catch (error) {
+    console.error('Update overview skills error:', error);
+    return res.status(500).json({ message: 'Failed to update overview skills.' });
+  }
+});
+
 // @route   GET /api/auth/usage
 // @desc    Return current monthly AI usage for the authenticated user
 router.get('/usage', authMiddleware, async (req, res) => {

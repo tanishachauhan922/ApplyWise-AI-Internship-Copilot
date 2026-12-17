@@ -79,6 +79,14 @@ export const InterviewPrep = () => {
     }
   }, [location.state]);
 
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const prepId = params.get('id');
+    if (prepId) {
+      handleLoadFromHistory(prepId, false);
+    }
+  }, [location.search]);
+
   const handleGenerate = async (e) => {
     e.preventDefault();
     if (!jobTitle.trim() || !jobDescription.trim()) {
@@ -112,7 +120,7 @@ export const InterviewPrep = () => {
     }
   };
 
-  const handleLoadFromHistory = async (id) => {
+  const handleLoadFromHistory = async (id, shouldScroll = true) => {
     try {
       setError('');
       setLoading(true);
@@ -122,7 +130,9 @@ export const InterviewPrep = () => {
       setCompany(data.prep.company || '');
       setJobDescription(data.prep.jobDescription || '');
       setActiveTab('generate');
-      window.scrollTo({ top: 400, behavior: 'smooth' });
+      if (shouldScroll) {
+        window.scrollTo({ top: 400, behavior: 'smooth' });
+      }
     } catch (err) {
       console.error(err);
       setError('Failed to load interview preparation record.');

@@ -11,6 +11,7 @@ import Dashboard from './pages/Dashboard';
 import ResumeManager from './pages/ResumeManager';
 import JobAnalyzer from './pages/JobAnalyzer';
 import InterviewPrep from './pages/InterviewPrep';
+import RoleInterviewPage from './pages/RoleInterviewPage';
 import ApplicationTracker from './pages/ApplicationTracker';
 
 const ProtectedLayout = () => {
@@ -43,6 +44,7 @@ const ProtectedLayout = () => {
             <Route path="/resumes" element={<ResumeManager />} />
             <Route path="/analyzer" element={<JobAnalyzer />} />
             <Route path="/interview" element={<InterviewPrep />} />
+            <Route path="/interview/:id" element={<RoleInterviewPage />} />
             <Route path="/tracker" element={<ApplicationTracker />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

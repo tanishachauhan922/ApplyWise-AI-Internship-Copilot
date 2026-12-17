@@ -13,6 +13,7 @@ import {
   uploadResumePDF,
   setActiveResume,
   deleteResume,
+  extractResumeSkills,
 } from '../api/resume';
 import { getApiErrorMessage } from '../api/client';
 import Modal from '../components/Modal';
@@ -24,6 +25,7 @@ export const ResumeManager = () => {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [selectedResumeForPreview, setSelectedResumeForPreview] = useState(null);
+  const [extractingId, setExtractingId] = useState(null);
   const fileInputRef = useRef(null);
 
   const loadResumes = async () => {
@@ -94,6 +96,22 @@ export const ResumeManager = () => {
     } catch (err) {
       console.error(err);
       setError('Failed to delete resume.');
+    }
+  };
+
+  const handleExtractSkills = async (id) => {
+    setError('');
+    setSuccess('');
+    setExtractingId(id);
+    try {
+      const res = await extractResumeSkills(id);
+      setSuccess(`Extracted ${res.resume?.detectedSkills?.length || 0} skills via Gemini.`);
+      await loadResumes();
+    } catch (err) {
+      console.error(err);
+      setError(getApiErrorMessage(err, 'Failed to extract skills from resume.'));
+    } finally {
+      setExtractingId(null);
     }
   };
 
@@ -209,7 +227,7 @@ export const ResumeManager = () => {
                   )}
                 </div>
 
-                {item.detectedSkills?.length > 0 && (
+                {item.detectedSkills?.length > 0 ? (
                   <div className="mt-3">
                     <p className="text-[10px] font-medium text-slate-400 uppercase tracking-wider mb-1">
                       Detected Skills
@@ -229,6 +247,17 @@ export const ResumeManager = () => {
                         </span>
                       )}
                     </div>
+                  </div>
+                ) : (
+                  <div className="mt-3">
+                    <button
+                      type="button"
+                      disabled={extractingId === item._id}
+                      onClick={() => handleExtractSkills(item._id)}
+                      className="text-[11px] font-medium text-blue-600 hover:underline disabled:opacity-50"
+                    >
+                      {extractingId === item._id ? 'Extracting skills with Gemini...' : 'Extract Skills with Gemini'}
+                    </button>
                   </div>
                 )}
               </div>

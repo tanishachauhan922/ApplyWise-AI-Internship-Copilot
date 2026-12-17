@@ -31,3 +31,8 @@ export const deleteResume = async (id) => {
   const res = await api.delete(`/resumes/${id}`);
   return res.data;
 };
+
+export const extractResumeSkills = async (id) => {
+  const res = await api.post(`/resumes/${id}/extract-skills`);
+  return res.data;
+};

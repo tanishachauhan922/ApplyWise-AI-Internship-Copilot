@@ -2,8 +2,16 @@ import axios from 'axios';
 
 const API_REQUEST_TIMEOUT_MS = 150_000;
 
+const isLocalHost =
+  typeof window !== 'undefined' &&
+  ['localhost', '127.0.0.1'].includes(window.location.hostname);
+
+const DEFAULT_API_BASE_URL = isLocalHost
+  ? '/api'
+  : 'https://applywise-ai-internship-copilot.onrender.com/api';
+
 const api = axios.create({
-  baseURL: 'https://applywise-ai-internship-copilot.onrender.com/api',
+  baseURL: import.meta.env.VITE_API_URL || DEFAULT_API_BASE_URL,
   timeout: API_REQUEST_TIMEOUT_MS,
   headers: {
     'Content-Type': 'application/json',

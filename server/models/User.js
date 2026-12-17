@@ -20,6 +20,22 @@ const userSchema = new mongoose.Schema(
       required: [true, 'Password is required'],
       minlength: 6,
     },
+    manualMasteredSkills: {
+      type: [String],
+      default: [],
+    },
+    manualImprovementSkills: {
+      type: [String],
+      default: [],
+    },
+    excludedMasteredSkills: {
+      type: [String],
+      default: [],
+    },
+    excludedImprovementSkills: {
+      type: [String],
+      default: [],
+    },
   },
   { timestamps: true }
 );

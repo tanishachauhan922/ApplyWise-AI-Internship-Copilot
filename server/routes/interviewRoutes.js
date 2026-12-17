@@ -3,8 +3,9 @@ const router = express.Router();
 const InterviewPrep = require('../models/InterviewPrep');
 const Analysis = require('../models/Analysis');
 const Resume = require('../models/Resume');
+const User = require('../models/User');
 const authMiddleware = require('../middleware/auth');
-const { generateInterviewQuestions } = require('../services/geminiService');
+const { generateInterviewQuestions, extractSkillsFromResume } = require('../services/geminiService');
 
 router.use(authMiddleware);
 
@@ -13,14 +14,31 @@ router.use(authMiddleware);
 router.get('/readiness', async (req, res) => {
   try {
     const userId = req.user.id;
-    const preps = await InterviewPrep.find({ user: userId });
-    const analyses = await Analysis.find({ user: userId });
-    const activeResume = await Resume.findOne({ user: userId, isActive: true });
+    const [preps, analyses, activeFlaggedResume, latestResume, user] = await Promise.all([
+      InterviewPrep.find({ user: userId }).sort({ createdAt: -1 }),
+      Analysis.find({ user: userId }).sort({ createdAt: -1 }),
+      Resume.findOne({ user: userId, isActive: true }),
+      Resume.findOne({ user: userId }).sort({ createdAt: -1 }),
+      User.findById(userId).select(
+        'manualMasteredSkills manualImprovementSkills excludedMasteredSkills excludedImprovementSkills'
+      ),
+    ]);
+    const activeResume = activeFlaggedResume || latestResume;
 
     let totalQuestions = 0;
     let practicedCount = 0;
-    const masteredSkillsSet = new Set();
-    const improvementSkillsSet = new Set();
+    const masteredSkillsMap = new Map();
+    const improvementSkillsMap = new Map();
+
+    const addUniqueSkill = (targetMap, rawSkill) => {
+      if (typeof rawSkill !== 'string') return;
+      const trimmed = rawSkill.trim();
+      if (!trimmed) return;
+      const key = trimmed.toLowerCase();
+      if (!targetMap.has(key)) {
+        targetMap.set(key, trimmed);
+      }
+    };
 
     preps.forEach((prep) => {
       const qCount =
@@ -36,26 +54,85 @@ router.get('/readiness', async (req, res) => {
       if (prep.practicedQuestions && prep.practicedQuestions.length > 0) {
         prep.technicalQuestions?.forEach((tq) => {
           if (prep.practicedQuestions.includes(tq.question) && tq.keyConcepts) {
-            tq.keyConcepts.forEach((c) => masteredSkillsSet.add(c));
+            tq.keyConcepts.forEach((c) => addUniqueSkill(masteredSkillsMap, c));
           }
         });
       }
     });
 
-    // Also include active resume skills as baseline mastered skills
-    if (activeResume?.detectedSkills) {
-      activeResume.detectedSkills.forEach((s) => masteredSkillsSet.add(s));
+    // Auto-extract skills via Gemini if active resume has text but no detected skills yet
+    const customKey = req.headers['x-gemini-api-key'];
+    if (
+      activeResume &&
+      activeResume.extractedText?.trim() &&
+      (!Array.isArray(activeResume.detectedSkills) || activeResume.detectedSkills.length === 0) &&
+      (customKey || process.env.GEMINI_API_KEY)
+    ) {
+      try {
+        const aiExtracted = await extractSkillsFromResume(activeResume.extractedText, customKey);
+        if (Array.isArray(aiExtracted?.detectedSkills) && aiExtracted.detectedSkills.length > 0) {
+          activeResume.detectedSkills = aiExtracted.detectedSkills;
+          if (aiExtracted.experienceSummary && !activeResume.experienceSummary) {
+            activeResume.experienceSummary = aiExtracted.experienceSummary;
+          }
+          await activeResume.save();
+        }
+      } catch (aiErr) {
+        console.warn('Readiness resume skill extraction skipped:', aiErr.message);
+      }
     }
 
-    // Extract skill gaps from analyses
+    // Include skills detected from the active resume via Gemini (fallback to matchedSkills if none)
+    if (Array.isArray(activeResume?.detectedSkills) && activeResume.detectedSkills.length > 0) {
+      activeResume.detectedSkills.forEach((s) => addUniqueSkill(masteredSkillsMap, s));
+    } else {
+      analyses.forEach((a) => {
+        if (Array.isArray(a.matchedSkills)) {
+          a.matchedSkills.forEach((s) => addUniqueSkill(masteredSkillsMap, s));
+        }
+      });
+    }
+
+    const excludedMasteredSkills = new Set(
+      (user?.excludedMasteredSkills || []).map((skill) => skill.trim().toLowerCase())
+    );
+    const excludedImprovementSkills = new Set(
+      (user?.excludedImprovementSkills || []).map((skill) => skill.trim().toLowerCase())
+    );
+
+    (user?.manualMasteredSkills || []).forEach((skill) => {
+      if (!excludedMasteredSkills.has(skill.trim().toLowerCase())) {
+        addUniqueSkill(masteredSkillsMap, skill);
+      }
+    });
+
+    for (const key of masteredSkillsMap.keys()) {
+      if (excludedMasteredSkills.has(key)) {
+        masteredSkillsMap.delete(key);
+      }
+    }
+
+    // Extract skill gaps from analyses (excluding skills already mastered)
     analyses.forEach((a) => {
       a.missingSkills?.forEach((ms) => {
-        // If not already mastered, list as needing improvement
-        if (!masteredSkillsSet.has(ms.name)) {
-          improvementSkillsSet.add(ms.name);
+        const name = typeof ms?.name === 'string' ? ms.name.trim() : '';
+        if (name && !masteredSkillsMap.has(name.toLowerCase())) {
+          addUniqueSkill(improvementSkillsMap, name);
         }
       });
     });
+
+    (user?.manualImprovementSkills || []).forEach((skill) => {
+      if (!excludedImprovementSkills.has(skill.trim().toLowerCase())) {
+        addUniqueSkill(improvementSkillsMap, skill);
+      }
+    });
+
+    for (const key of improvementSkillsMap.keys()) {
+      if (excludedImprovementSkills.has(key)) {
+        improvementSkillsMap.delete(key);
+      }
+    }
 
     const readinessScore =
       totalQuestions > 0 ? Math.min(100, Math.round((practicedCount / totalQuestions) * 100)) : 0;
@@ -78,8 +155,8 @@ router.get('/readiness', async (req, res) => {
         totalQuestions,
         practicedCount,
         readinessScore,
-        masteredSkills: Array.from(masteredSkillsSet).slice(0, 15),
-        improvementSkills: Array.from(improvementSkillsSet).slice(0, 15),
+        masteredSkills: Array.from(masteredSkillsMap.values()),
+        improvementSkills: Array.from(improvementSkillsMap.values()),
         recentRoles,
       },
     });

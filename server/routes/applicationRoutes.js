@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const Application = require('../models/Application');
+const InterviewPrep = require('../models/InterviewPrep');
 const authMiddleware = require('../middleware/auth');
 
 router.use(authMiddleware);
@@ -121,7 +122,13 @@ router.post('/', async (req, res) => {
       salary: salary || '',
       jobUrl: jobUrl || '',
       jobDescription: jobDescription || '',
-      matchScore: matchScore !== undefined && matchScore !== '' ? Number(matchScore) : undefined,
+      matchScore:
+        matchScore !== undefined &&
+        matchScore !== null &&
+        matchScore !== '' &&
+        !Number.isNaN(Number(matchScore))
+          ? Number(matchScore)
+          : undefined,
       notes: notes || '',
       linkedResume: linkedResume || undefined,
       linkedAnalysis: linkedAnalysis || undefined,
@@ -147,7 +154,12 @@ router.post('/', async (req, res) => {
 router.get('/stats', async (req, res) => {
   try {
     const userId = req.user.id;
-    const all = await Application.find({ user: userId });
+    const [all, preps] = await Promise.all([
+      Application.find({ user: userId }).populate('linkedAnalysis', 'matchScore'),
+      InterviewPrep.find({ user: userId }).select(
+        'analysis jobTitle company technicalQuestions hrQuestions situationalQuestions practicedQuestions'
+      ),
+    ]);
 
     const total = all.length;
     let applied = 0;
@@ -157,19 +169,83 @@ router.get('/stats', async (req, res) => {
     let totalScore = 0;
     let scoredCount = 0;
 
+    let appliedPracticedCount = 0;
+    let appliedTotalQuestions = 0;
+    let practicedRolesCount = 0;
+    const countedPrepIds = new Set();
+
+    const findMatchingPrep = (app) => {
+      const linkedId = app.linkedAnalysis?._id || app.linkedAnalysis;
+      if (linkedId) {
+        const byAnalysis = preps.find(
+          (p) => p.analysis && String(p.analysis) === String(linkedId)
+        );
+        if (byAnalysis) return byAnalysis;
+      }
+
+      const appRole = (app.role || '').trim().toLowerCase();
+      const appCompany = (app.company || '').trim().toLowerCase();
+      if (!appRole) return null;
+
+      if (appCompany) {
+        const exactMatch = preps.find(
+          (p) =>
+            (p.jobTitle || '').trim().toLowerCase() === appRole &&
+            (p.company || '').trim().toLowerCase() === appCompany
+        );
+        if (exactMatch) return exactMatch;
+      }
+
+      return preps.find((p) => (p.jobTitle || '').trim().toLowerCase() === appRole) || null;
+    };
+
     all.forEach((app) => {
       if (app.status === 'Applied') applied++;
       else if (app.status === 'Interview') interview++;
       else if (app.status === 'Shortlisted') shortlisted++;
       else if (app.status === 'Rejected') rejected++;
 
-      if (typeof app.matchScore === 'number' && !isNaN(app.matchScore)) {
-        totalScore += app.matchScore;
+      const score =
+        typeof app.matchScore === 'number' && !Number.isNaN(app.matchScore)
+          ? app.matchScore
+          : typeof app.linkedAnalysis?.matchScore === 'number' &&
+            !Number.isNaN(app.linkedAnalysis.matchScore)
+          ? app.linkedAnalysis.matchScore
+          : null;
+
+      if (score !== null) {
+        totalScore += score;
         scoredCount++;
+      }
+
+      const matchedPrep = findMatchingPrep(app);
+      if (matchedPrep && !countedPrepIds.has(String(matchedPrep._id))) {
+        const qCount =
+          (matchedPrep.technicalQuestions?.length || 0) +
+          (matchedPrep.hrQuestions?.length || 0) +
+          (matchedPrep.situationalQuestions?.length || 0);
+        if (qCount > 0) {
+          countedPrepIds.add(String(matchedPrep._id));
+          appliedTotalQuestions += qCount;
+          appliedPracticedCount += matchedPrep.practicedQuestions?.length || 0;
+          practicedRolesCount += 1;
+        }
       }
     });
 
-    const averageMatchScore = scoredCount > 0 ? Math.round(totalScore / scoredCount) : 0;
+    let averageMatchScore = null;
+    let scoreSource = null;
+
+    if (appliedTotalQuestions > 0) {
+      averageMatchScore = Math.min(
+        100,
+        Math.round((appliedPracticedCount / appliedTotalQuestions) * 100)
+      );
+      scoreSource = 'practice';
+    } else if (scoredCount > 0) {
+      averageMatchScore = Math.round(totalScore / scoredCount);
+      scoreSource = 'match';
+    }
 
     return res.json({
       stats: {
@@ -178,6 +254,11 @@ router.get('/stats', async (req, res) => {
         interview,
         shortlisted,
         rejected,
+        scoredCount,
+        practicedRolesCount,
+        appliedPracticedCount,
+        appliedTotalQuestions,
+        scoreSource,
         averageMatchScore,
       },
     });
@@ -203,17 +284,17 @@ router.get('/', async (req, res) => {
       filter.$or = [{ company: regex }, { role: regex }, { location: regex }, { notes: regex }];
     }
 
-    let sortOption = { appliedDate: -1 };
+    let sortOption = { appliedDate: -1, createdAt: -1 };
     if (sort === 'score_desc') {
-      sortOption = { matchScore: -1 };
+      sortOption = { matchScore: -1, createdAt: -1 };
     } else if (sort === 'company_asc') {
-      sortOption = { company: 1 };
+      sortOption = { company: 1, createdAt: -1 };
     } else if (sort === 'oldest') {
-      sortOption = { appliedDate: 1 };
+      sortOption = { appliedDate: 1, createdAt: 1 };
     } else if (sort === 'interview_soon') {
-      sortOption = { interviewDate: 1 };
+      sortOption = { interviewDate: 1, createdAt: -1 };
     } else if (sort === 'followup_soon') {
-      sortOption = { followUpDate: 1 };
+      sortOption = { followUpDate: 1, createdAt: -1 };
     }
 
     const applications = await Application.find(filter)

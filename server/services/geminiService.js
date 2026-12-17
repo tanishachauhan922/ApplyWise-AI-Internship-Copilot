@@ -3,6 +3,13 @@ const { GoogleGenerativeAI } = require('@google/generative-ai');
 const GEMINI_REQUEST_TIMEOUT_MS = 150_000;
 const GEMINI_TIMEOUT_MESSAGE = `Gemini took longer than ${GEMINI_REQUEST_TIMEOUT_MS / 1000} seconds to respond. Please try again.`;
 
+const DEFAULT_GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+const FALLBACK_GEMINI_MODELS = [
+  DEFAULT_GEMINI_MODEL,
+  'gemini-3-flash-preview',
+  'gemini-3.1-flash-lite-preview',
+];
+
 const createGeminiTimeoutError = () => {
   const error = new Error(GEMINI_TIMEOUT_MESSAGE);
   error.statusCode = 504;
@@ -13,7 +20,7 @@ const createGeminiTimeoutError = () => {
 /**
  * Get Gemini model instance using passed key or environment variable
  */
-const getGeminiModel = (customApiKey, modelName = 'gemini-3.8-flash') => {
+const getGeminiModel = (customApiKey, modelName = DEFAULT_GEMINI_MODEL) => {
   const apiKey = customApiKey || process.env.GEMINI_API_KEY;
   if (!apiKey || apiKey.trim() === '') {
     throw new Error('Gemini API key is required. Please set GEMINI_API_KEY in your environment or provide it in the request header.');
@@ -22,16 +29,52 @@ const getGeminiModel = (customApiKey, modelName = 'gemini-3.8-flash') => {
   return genAI.getGenerativeModel({ model: modelName });
 };
 
-const generateGeminiContent = async (model, request, timeoutMs = GEMINI_REQUEST_TIMEOUT_MS) => {
-  try {
-    return await model.generateContent(request, { timeout: timeoutMs });
-  } catch (error) {
-    if (!/abort|timeout/i.test(error?.message || '')) {
+const isModelUnavailableError = (error) => {
+  const msg = error?.message || '';
+  return /404|not found|no longer available|503|high demand|overloaded/i.test(msg);
+};
+
+const generateGeminiContent = async (
+  modelOrKey,
+  request,
+  timeoutMs = GEMINI_REQUEST_TIMEOUT_MS,
+  customApiKey = null
+) => {
+  const isModelInstance = modelOrKey && typeof modelOrKey.generateContent === 'function';
+  if (isModelInstance && !customApiKey && !process.env.GEMINI_API_KEY) {
+    try {
+      return await modelOrKey.generateContent(request, { timeout: timeoutMs });
+    } catch (error) {
+      if (/abort|timeout/i.test(error?.message || '')) {
+        throw createGeminiTimeoutError();
+      }
       throw error;
     }
-
-    throw createGeminiTimeoutError();
   }
+
+  const modelsToTry = Array.from(new Set(FALLBACK_GEMINI_MODELS));
+  let lastError = null;
+
+  for (let i = 0; i < modelsToTry.length; i += 1) {
+    const targetModel = i === 0 && isModelInstance
+      ? modelOrKey
+      : getGeminiModel(customApiKey, modelsToTry[i]);
+
+    try {
+      return await targetModel.generateContent(request, { timeout: timeoutMs });
+    } catch (error) {
+      lastError = error;
+      if (/abort|timeout/i.test(error?.message || '')) {
+        throw createGeminiTimeoutError();
+      }
+      if (isModelUnavailableError(error) && i < modelsToTry.length - 1) {
+        continue;
+      }
+      throw error;
+    }
+  }
+
+  throw lastError;
 };
 
 /**
@@ -58,7 +101,12 @@ const extractSkillsFromResume = async (resumeText, customApiKey) => {
 
   const prompt = `
 You are an expert technical recruiter and resume reviewer for internship candidates.
-Analyze the following resume text and extract the candidate's core technical skills, soft skills, and a brief 2-3 sentence experience summary.
+Analyze the following resume text and extract every individual technical skill, programming language, framework, database, cloud/dev tool, and core CS competency explicitly demonstrated in the resume, along with a concise 2-3 sentence experience summary.
+
+Rules for "detectedSkills":
+- Return clean, concise, individual skill names (1-3 words each, e.g. "JavaScript", "React.js", "Node.js", "MongoDB", "C++", "Tailwind CSS", "RESTful APIs", "Git", "Data Structures & Algorithms").
+- Do NOT group multiple technologies into a single long sentence or parenthetical list.
+- Only include skills genuinely present in the resume text.
 
 Resume:
 """
@@ -67,15 +115,42 @@ ${resumeText.slice(0, 10000)}
 
 Return ONLY a valid JSON object with the following schema:
 {
-  "detectedSkills": ["Skill 1", "Skill 2", ...],
+  "detectedSkills": ["Skill 1", "Skill 2"],
   "experienceSummary": "Concise 2-3 sentence overview of candidate profile and key domains."
 }
 Do not include any markdown wrappers or preamble outside the json.
 `;
 
-  const result = await generateGeminiContent(model, prompt);
+  const result = await generateGeminiContent(
+    model,
+    {
+      contents: [{ role: 'user', parts: [{ text: prompt }] }],
+      generationConfig: { responseMimeType: 'application/json' },
+    },
+    GEMINI_REQUEST_TIMEOUT_MS,
+    customApiKey
+  );
   const responseText = result.response.text();
-  return parseGeminiJSON(responseText);
+  const parsed = parseGeminiJSON(responseText);
+
+  const rawSkills = Array.isArray(parsed?.detectedSkills) ? parsed.detectedSkills : [];
+  const seen = new Set();
+  const detectedSkills = [];
+  rawSkills.forEach((s) => {
+    if (typeof s !== 'string') return;
+    const trimmed = s.trim();
+    if (!trimmed) return;
+    const key = trimmed.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      detectedSkills.push(trimmed);
+    }
+  });
+
+  return {
+    detectedSkills,
+    experienceSummary: typeof parsed?.experienceSummary === 'string' ? parsed.experienceSummary.trim() : '',
+  };
 };
 
 /**
@@ -139,7 +214,15 @@ Return ONLY a valid JSON object strictly adhering to this structure:
 }
 `;
 
-  const result = await generateGeminiContent(model, prompt);
+  const result = await generateGeminiContent(
+    model,
+    {
+      contents: [{ role: 'user', parts: [{ text: prompt }] }],
+      generationConfig: { responseMimeType: 'application/json' },
+    },
+    GEMINI_REQUEST_TIMEOUT_MS,
+    customApiKey
+  );
   const responseText = result.response.text();
   return parseGeminiJSON(responseText);
 };
@@ -290,7 +373,8 @@ Do not include markdown, comments, extra keys, or text outside the JSON.
         contents: [{ role: 'user', parts: [{ text: `${prompt}${correction}` }] }],
         generationConfig: { responseMimeType: 'application/json' },
       },
-      remainingMs
+      remainingMs,
+      customApiKey
     );
 
     let response;

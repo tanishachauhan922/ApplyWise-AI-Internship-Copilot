@@ -436,8 +436,10 @@ export const ApplicationTracker = () => {
                       </td>
 
                       <td className="py-3 px-4">
-                        {typeof app.matchScore === 'number' ? (
-                          <span className="font-semibold text-slate-900">{app.matchScore}%</span>
+                        {typeof (app.matchScore ?? app.linkedAnalysis?.matchScore) === 'number' ? (
+                          <span className="font-semibold text-slate-900">
+                            {app.matchScore ?? app.linkedAnalysis?.matchScore}%
+                          </span>
                         ) : (
                           <span className="text-slate-400">—</span>
                         )}
